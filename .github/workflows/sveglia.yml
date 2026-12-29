@@ -1,0 +1,32 @@
+# Chiama il sito ogni 20 minuti, e ogni mezzo minuto quando un video sta per uscire. Repo pubblico: i minuti sono gratis e qui dentro non c'è niente di riservato.
+name: sveglia
+on:
+  schedule:
+    - cron: "7,27,47 * * * *"   # tutto il giorno: dal sito si può scegliere qualsiasi ora
+  workflow_dispatch:
+concurrency: {group: sveglia, cancel-in-progress: false}
+permissions: {contents: write}
+jobs:
+  sveglia:
+    runs-on: ubuntu-latest
+    timeout-minutes: 175   # GitHub la fa partire anche con 70 minuti di ritardo: il sito la tiene accesa da due ore prima
+    steps:
+      - name: chiama finché c'è un video vicino all'orario
+        env: {SITO_URL: "${{ secrets.SITO_URL }}", SVEGLIA_CHIAVE: "${{ secrets.SVEGLIA_CHIAVE }}"}
+        run: |
+          errori=0
+          for i in $(seq 1 320); do
+            r=$(curl -sS -m 60 -X POST -H "Authorization: Bearer $SVEGLIA_CHIAVE" "$SITO_URL/api/pubblica" 2>/dev/null || true)
+            case "$r" in
+              *'"fine":true'*) echo "niente da fare"; exit 0;;
+              *'"fine":false'*) errori=0;;
+              *) errori=$((errori+1)); echo "nessuna risposta ($errori)"; [ $errori -ge 8 ] && exit 1;;
+            esac
+            sleep 30
+          done
+      - uses: actions/checkout@v4
+      - name: resta attiva                       # GitHub spegne le sveglie dei repo pubblici fermi da 60 giorni
+        run: |
+          [ "$(date +%m)" = "$(cat mese.txt 2>/dev/null)" ] && exit 0
+          date +%m > mese.txt; git config user.name sveglia; git config user.email sveglia@users.noreply.github.com
+          git add mese.txt; git commit -qm "ancora attiva"; git push -q
